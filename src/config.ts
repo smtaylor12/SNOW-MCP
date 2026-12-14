@@ -27,6 +27,7 @@ const ConfigSchema = z
     MCP_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).max(10_000).default(60),
     MCP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(20_000),
     MCP_LOG_FILE: z.string().optional(),
+    MCP_CONFIRM_FALLBACK: z.enum(['token', 'refuse']).default('token'),
   })
   .superRefine((c, ctx) => {
     if (c.SN_AUTH_MODE === 'oauth' && (!c.SN_CLIENT_ID || !c.SN_CLIENT_SECRET)) {
@@ -48,6 +49,8 @@ export interface Config {
   rateLimitPerMin: number;
   requestTimeoutMs: number;
   logFile?: string;
+  /** what to do when the client can't show a confirmation prompt (no elicitation support) */
+  confirmFallback: 'token' | 'refuse';
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -75,6 +78,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rateLimitPerMin: c.MCP_RATE_LIMIT_PER_MIN,
     requestTimeoutMs: c.MCP_REQUEST_TIMEOUT_MS,
     logFile: c.MCP_LOG_FILE,
+    confirmFallback: c.MCP_CONFIRM_FALLBACK,
   };
 }
 

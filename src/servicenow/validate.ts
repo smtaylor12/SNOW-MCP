@@ -30,6 +30,8 @@ export const RECORD_PREFIX = {
 export function assertSafeQueryValue(value: string, label = 'value'): string {
   if (/[\^\r\n]/.test(value)) throw new ToolInputError(`${label} may not contain "^" or line breaks`);
   if (value.length > 200) throw new ToolInputError(`${label} is too long (max 200 characters)`);
+  // ServiceNow evaluates "javascript:" values server-side in queries.
+  if (/^\s*javascript\s*:/i.test(value)) throw new ToolInputError(`${label} may not start with "javascript:"`);
   return value;
 }
 

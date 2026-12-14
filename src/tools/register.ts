@@ -1,4 +1,5 @@
-import { isInputRequiredResult, type McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { CLIENT_CAPABILITIES_META_KEY, isInputRequiredResult, type McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { z } from 'zod';
 import { ServiceNowError, ToolInputError } from '../servicenow/errors.js';
 import type { ToolContext, ToolDefinition, ToolModule } from './types.js';
 
@@ -26,7 +27,16 @@ export function registerTool(server: McpServer, def: ToolDefinition, tc: ToolCon
     {
       title: def.title,
       description: def.description,
-      inputSchema: def.input,
+      inputSchema:
+        def.kind === 'read'
+          ? def.input
+          : def.input.extend({
+              confirm_token: z
+                .string()
+                .max(100)
+                .optional()
+                .describe('Only pass this when a previous call returned one AND the user said yes in the chat.'),
+            }),
       annotations: {
         title: def.title,
         readOnlyHint: def.kind === 'read',
@@ -38,7 +48,15 @@ export function registerTool(server: McpServer, def: ToolDefinition, tc: ToolCon
     (async (args: unknown, mcp: unknown) => {
       const started = Date.now();
       try {
-        const out = await def.handler(args as never, tc, { mcp: mcp as never, toolName: def.name });
+        const { confirm_token, ...rest } = (args ?? {}) as Record<string, unknown>;
+        const out = await def.handler(rest as never, tc, {
+          mcp: mcp as never,
+          toolName: def.name,
+          args: rest,
+          elicitation: clientCanElicit(server, mcp),
+          confirmToken: typeof confirm_token === 'string' ? confirm_token : undefined,
+          confirmFallback: tc.config.confirmFallback,
+        });
         if (isInputRequiredResult(out)) {
           tc.logger.log('tool.confirm_requested', { tool: def.name, args });
           return out;
@@ -52,6 +70,13 @@ export function registerTool(server: McpServer, def: ToolDefinition, tc: ToolCon
       }
     }) as never,
   );
+}
+
+/** Elicitation support: per-request capabilities on the 2026-07-28 wire, connection capabilities on 2025-era. */
+function clientCanElicit(server: McpServer, mcp: unknown): boolean {
+  const env = (mcp as { mcpReq?: { envelope?: Record<string, unknown> } })?.mcpReq?.envelope;
+  const caps = (env?.[CLIENT_CAPABILITIES_META_KEY] as { elicitation?: unknown } | undefined) ?? server.server.getClientCapabilities();
+  return Boolean(caps?.elicitation);
 }
 
 export function toResult(data: Record<string, unknown>): CallToolResult {
