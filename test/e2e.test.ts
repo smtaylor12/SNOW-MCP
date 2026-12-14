@@ -189,3 +189,35 @@ describe('e2e against the mock instance', () => {
     expect(JSON.stringify(refused.structuredContent ?? refused.text)).toMatch(/refuse writes|cannot show a confirmation/);
   });
 });
+
+describe('review fixes', () => {
+  it('a fallback confirm_token works once', async () => {
+    const { h, mock } = await connectToMock({ elicitation: false });
+    const args = { number: 'INC0010001', text: 'Only once, please' };
+    const token = (await h.call('add_work_note', args)).structuredContent.confirm_token;
+    const patches = () => mock.requests.filter((q: any) => q.method === 'PATCH').length;
+    await h.call('add_work_note', { ...args, confirm_token: token });
+    expect(patches()).toBe(1);
+    const replay = await h.call('add_work_note', { ...args, confirm_token: token });
+    expect(replay.structuredContent.needs_confirmation).toBe(true);
+    expect(replay.structuredContent.message).toMatch(/already used/);
+    expect(patches()).toBe(1);
+    await h.close();
+  });
+
+  it('get_change flags a truncated affected-CI list', async () => {
+    const { h } = await connectToMock({ config: { maxRows: 1 } });
+    const r = await h.call('get_change', { number: 'CHG0030002' });
+    expect(r.isError, r.text).toBeFalsy();
+    expect(r.structuredContent.affected_cis).toHaveLength(1);
+    expect(r.structuredContent.affected_cis_total).toBe(2);
+    expect(r.structuredContent.affected_cis_truncated).toBe(true);
+    expect(r.structuredContent.affected_cis_note).toMatch(/partial/);
+    await h.close();
+    const { h: h2 } = await connectToMock();
+    const full = await h2.call('get_change', { number: 'CHG0030002' });
+    expect(full.structuredContent.affected_cis).toHaveLength(2);
+    expect(full.structuredContent.affected_cis_truncated).toBeUndefined();
+    await h2.close();
+  });
+});

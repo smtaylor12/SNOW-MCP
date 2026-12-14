@@ -33,6 +33,17 @@ export type ConfirmOutcome =
 // Per-process secret: tokens die with the server and can't be forged by the model.
 const SECRET = randomBytes(32);
 const TOKEN_TTL_MS = 10 * 60_000;
+/** Tokens already spent, keyed by token, valued by expiry. A token works once. */
+const usedTokens = new Map<string, number>();
+
+/** Marks a valid token as used. Returns false if it was already spent. */
+export function consumeConfirmToken(token: string, now = Date.now()): boolean {
+  for (const [t, exp] of usedTokens) if (exp < now) usedTokens.delete(t);
+  if (usedTokens.has(token)) return false;
+  const expires = parseInt(token.split('.')[0] ?? '', 36);
+  usedTokens.set(token, Number.isFinite(expires) ? expires : now + TOKEN_TTL_MS);
+  return true;
+}
 
 function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
@@ -107,13 +118,15 @@ function confirmWithoutElicitation(call: CallContext, preview: ChangePreview): C
     };
   }
   if (call.confirmToken) {
-    if (checkConfirmToken(call.confirmToken, call.toolName, call.args)) return { status: 'confirmed' };
+    if (checkConfirmToken(call.confirmToken, call.toolName, call.args) && consumeConfirmToken(call.confirmToken)) {
+      return { status: 'confirmed' };
+    }
     return {
       status: 'ask',
       result: {
         done: false,
         needs_confirmation: true,
-        message: 'That confirm_token is expired or was issued for different arguments. Nothing was changed. Show the user the new preview and ask again.',
+        message: 'That confirm_token is expired, was already used, or was issued for different arguments. Nothing was changed. Show the user the new preview and ask again.',
         preview: describePreview(preview),
         confirm_token: issueConfirmToken(call.toolName, call.args),
       },
