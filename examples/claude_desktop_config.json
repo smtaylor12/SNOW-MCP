@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "servicenow": {
+      "command": "node",
+      "args": [
+        "/abs/path/to/servicenow-mcp/dist/index.js"
+      ],
+      "env": {
+        "SN_INSTANCE_URL": "https://dev12345.service-now.com",
+        "SN_AUTH_MODE": "oauth",
+        "SN_CLIENT_ID": "paste-client-id-here",
+        "SN_CLIENT_SECRET": "paste-client-secret-here",
+        "MCP_READ_ONLY": "false",
+        "MCP_LOG_FILE": "/abs/path/to/servicenow-mcp/logs/servicenow-mcp.jsonl"
+      }
+    }
+  }
+}
