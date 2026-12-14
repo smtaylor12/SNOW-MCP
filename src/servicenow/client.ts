@@ -14,6 +14,7 @@ const ALLOWED_PATH_PREFIXES = [
   '/api/now/cmdb/meta/',
   '/api/sn_chg_rest/',
   '/api/sn_km_api/',
+  '/api/now/ui/user/current_user',
 ];
 
 /**
