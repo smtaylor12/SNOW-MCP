@@ -72,7 +72,10 @@ export interface AggregateOptions {
 
 export interface AggregateRow {
   count: number;
+  /** display values, e.g. { priority: '1 - Critical' } */
   groupBy: Record<string, string>;
+  /** raw values, e.g. { priority: '1' }, so the model can filter on what it sees */
+  groupByValues: Record<string, string>;
 }
 
 export interface RequestOptions {
@@ -218,6 +221,7 @@ export class ServiceNowClient {
       return {
         count: Number(row.stats?.count ?? 0),
         groupBy: Object.fromEntries((row.groupby_fields ?? []).map((g) => [g.field, g.display_value || g.value])),
+        groupByValues: Object.fromEntries((row.groupby_fields ?? []).map((g) => [g.field, g.value])),
       };
     });
   }
@@ -229,26 +233,39 @@ export class ServiceNowClient {
   }
 
   async requestRaw<T>(path: string, opts: RequestOptions = {}): Promise<{ data: T; headers: Headers }> {
-    if (!ALLOWED_PATH_PREFIXES.some((p) => path.startsWith(p)) || path.includes('..')) {
+    // Check the path as the URL parser normalizes it, so "%2e%2e" can't walk out of an allowed prefix.
+    const url = new URL(this.instanceUrl + path);
+    const base = new URL(this.instanceUrl);
+    const decoded = (() => {
+      try {
+        return decodeURIComponent(path);
+      } catch {
+        return '..';
+      }
+    })();
+    if (
+      url.origin !== base.origin ||
+      decoded.includes('..') ||
+      !ALLOWED_PATH_PREFIXES.some((p) => url.pathname.startsWith(p) && path.startsWith(p))
+    ) {
       throw new Error(`ServiceNow path not allowed: ${path}`);
     }
     this.takeRateBudget();
-    const url = new URL(this.instanceUrl + path);
     for (const [k, v] of Object.entries(opts.params ?? {})) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
     const method = opts.method ?? 'GET';
     const started = this.now();
 
-    let attempt = 0;
+    let throttled = false;
     let reauthed = false;
     for (;;) {
-      attempt++;
       const res = await this.doFetch(url, method, opts.body);
       if (res.status === 401 && !reauthed) {
         reauthed = true;
         this.auth.invalidate();
         continue;
       }
-      if ((res.status === 429 || res.status === 503) && attempt === 1) {
+      if ((res.status === 429 || res.status === 503) && !throttled) {
+        throttled = true;
         const ra = Number(res.headers.get('retry-after'));
         const waitSec = Number.isFinite(ra) && ra > 0 ? ra : 2;
         if (waitSec <= 10) {
@@ -260,20 +277,36 @@ export class ServiceNowClient {
       this.logger.log('sn.request', { method, path, status: res.status, ms: this.now() - started });
       if (!res.ok) throw await this.toError(res, path);
       if (res.status === 204) return { data: undefined as T, headers: res.headers };
-      return { data: (await res.json()) as T, headers: res.headers };
+      return { data: await this.parseJson<T>(res), headers: res.headers };
     }
   }
 
   // ---------- internals ----------
 
+  private async parseJson<T>(res: Response): Promise<T> {
+    const text = await res.text();
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      const looksHtml = /^\s*</.test(text);
+      throw new ServiceNowError(
+        looksHtml
+          ? 'ServiceNow sent back a web page instead of JSON. A hibernating PDI does this; wake it at developer.servicenow.com and try again.'
+          : 'ServiceNow sent a response that was not valid JSON.',
+        502,
+      );
+    }
+  }
+
   private async doFetch(url: URL, method: string, body: unknown): Promise<Response> {
+    const authorization = await this.auth.header();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.config.requestTimeoutMs);
     try {
       return await this.fetchImpl(url, {
         method,
         headers: {
-          Authorization: await this.auth.header(),
+          Authorization: authorization,
           Accept: 'application/json',
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
@@ -294,7 +327,7 @@ export class ServiceNowClient {
       const j = (await res.json()) as { error?: { message?: string; detail?: string } };
       detail = [j.error?.message, j.error?.detail].filter(Boolean).join(': ') || undefined;
     } catch {
-      /* not json */
+      /* not json (or a hibernation page) */
     }
     const ra = Number(res.headers.get('retry-after')) || undefined;
     const msg =

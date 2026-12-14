@@ -91,7 +91,7 @@ describe('QueryBuilder: hostile input', () => {
 
   // BUG (src/servicenow/query.ts notIn): unlike in(), notIn() neither rejects commas nor caps the list,
   // so notIn('state', ['6,7']) silently excludes two states.
-  it.fails('rejects commas inside NOT IN values, like IN does', () => {
+  it('rejects commas inside NOT IN values, like IN does', () => {
     bad(() => qb().notIn('state', ['6,7']));
   });
 
@@ -122,7 +122,7 @@ describe('QueryBuilder: hostile input', () => {
   // BUG (src/servicenow/query.ts / validate.ts assertSafeQueryValue): ServiceNow evaluates values
   // that start with "javascript:" in encoded queries (e.g. number=javascript:gs.getUserID()). The
   // builder says dynamic values are "deliberately not supported" but nothing rejects them.
-  it.fails('rejects javascript: values, which ServiceNow would evaluate server-side', () => {
+  it('rejects javascript: values, which ServiceNow would evaluate server-side', () => {
     bad(() => qb().eq('number', 'javascript:gs.getUserID()'));
   });
 });

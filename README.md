@@ -88,6 +88,7 @@ Everything comes from environment variables, optionally loaded from `.env`. Bad 
 | `MCP_MAX_ROWS` | `25` | Cap on rows per call (1 to 100). |
 | `MCP_RATE_LIMIT_PER_MIN` | `60` | Local budget of ServiceNow calls per minute. |
 | `MCP_REQUEST_TIMEOUT_MS` | `20000` | Per-request timeout. |
+| `MCP_CONFIRM_FALLBACK` | `token` | What to do when the client can't show a confirmation prompt. `token` asks in chat (see Safety), `refuse` blocks writes. |
 | `MCP_LOG_FILE` | stderr | JSON-lines call log. Relative paths are relative to the working directory. |
 | `MCP_ENV_FILE` | `.env` | Which env file to load. Not in `.env.example` because it has to be set before the file is read. |
 
@@ -107,7 +108,9 @@ Everything comes from environment variables, optionally loaded from `.env`. Bad 
 
 The integration user should have `itil` and nothing else. Every guardrail in this server is a second line of defence; ServiceNow's own ACLs are the first, and they only help if the account is boring. Don't run it as admin, even on a PDI. Especially not on a PDI you've also used for anything else.
 
-Every write asks first. Before `create_incident`, `add_work_note`, `assign_incident` or `resolve_incident` touches anything, the server sends your client an input request showing the record and the old and new values, and waits for you to tick a box. Decline and nothing changes. One record per call, no bulk updates. `resolve_incident` refuses P1s outright; resolve those yourself, in the UI, with your full attention.
+Every write asks first. Before `create_incident`, `add_work_note`, `assign_incident` or `resolve_incident` touches anything, the server sends your client an input request showing the record and the old and new values, and waits for you to tick a box. Decline and nothing changes. One record per call, no bulk updates.
+
+Some clients can't show that prompt yet. For those, the server falls back to asking in the chat: the first call returns a preview and a short-lived `confirm_token` tied to those exact arguments, the model shows you the preview, and only a second call carrying the token does the write. Change one argument and the token stops working. This is weaker than a real prompt, because the model is the one relaying your "yes", so leave your client's own tool-approval dialog switched on. If that trade isn't for you, set `MCP_CONFIRM_FALLBACK=refuse` and writes will only happen in clients that can ask you directly. `resolve_incident` refuses P1s outright; resolve those yourself, in the UI, with your full attention.
 
 `MCP_READ_ONLY=true` removes the write tools entirely, which is a nice setting for demos and for days when you don't trust yourself either.
 
@@ -133,7 +136,7 @@ npm test            # vitest: unit tests plus an in-memory MCP client against a 
 npm run typecheck
 ```
 
-Tests don't need the mock or an instance. The mock (`npx tsx mock/server.ts`) is for poking at the server by hand and for the prompts in [docs/evals.md](docs/evals.md), which are worth running through Claude after any change to a tool description. Descriptions are prompts, and prompts regress quietly.
+Tests don't need a running mock or an instance; they load the same fake ServiceNow in memory and drive every tool through a real MCP client, including the prompt-injection ticket and the decline path. The mock (`npx tsx mock/server.ts`) is for poking at the server by hand and for the prompts in [docs/evals.md](docs/evals.md), which are worth running through Claude after any change to a tool description. Descriptions are prompts, and prompts regress quietly.
 
 ## Troubleshooting
 
@@ -141,13 +144,13 @@ Tests don't need the mock or an instance. The mock (`npx tsx mock/server.ts`) is
 
 **403 "refused access".** Authentication worked and an ACL said no. Usually the user is missing `itil`, or you're on a table `itil` can't read. Check the user's roles before reaching for more roles.
 
-**Timeouts, or JSON parse errors mentioning `<`.** Your PDI is asleep. Hibernating instances answer with an HTML wake-up page instead of JSON, or don't answer at all. Log in at developer.servicenow.com, wake it, give it a few minutes, try again.
+**Timeouts, or "ServiceNow sent back a web page instead of JSON".** Your PDI is asleep. Hibernating instances answer with an HTML wake-up page instead of JSON, or don't answer at all. Log in at developer.servicenow.com, wake it, give it a few minutes, try again.
 
 **429.** Either ServiceNow is rate limiting `mcp.agent` (if you set up a rate limit rule, that's it working) or the server's own per-minute budget ran out. The message says which. Wait a minute. If it keeps happening, the model is probably looping, and the fix is a better prompt, not a higher limit.
 
 **The server starts and immediately exits.** Run `node dist/index.js` in a terminal; config errors are printed to stderr. In Claude Desktop, check its MCP log file for the same message.
 
-**Confirmations don't show up in the Inspector.** Make sure you're on a recent Inspector, and try `--protocol-era modern` before the server command; the confirm step uses the newer input-request flow.
+**A write returns `needs_confirmation` instead of a prompt.** Your client didn't advertise elicitation support, so you got the chat fallback described under Safety. The Inspector's web UI does show the prompt; its `--cli` mode doesn't.
 
 ## License
 

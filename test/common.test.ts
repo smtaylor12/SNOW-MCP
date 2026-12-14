@@ -60,7 +60,7 @@ describe('count_records', () => {
     });
     expect(r.isError).toBeFalsy();
     expect(r.structuredContent.groups).toHaveLength(25);
-    expect(r.structuredContent.groups[0]).toEqual({ value: 'Group 29', count: 30 });
+    expect(r.structuredContent.groups[0]).toMatchObject({ value: 'Group 29', count: 30 });
     expect(r.structuredContent.groups_omitted).toBe(5);
     expect(r.structuredContent.total).toBe(465);
     expect(mf.calls[0]!.url.searchParams.get('sysparm_query')).toBe(`assignment_group=${id('b')}^sys_created_on<=2026-12-10 12:00:00`);

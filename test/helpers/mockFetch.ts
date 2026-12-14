@@ -68,6 +68,7 @@ export const TEST_CONFIG: Config = {
   maxRows: 25,
   rateLimitPerMin: 1000,
   requestTimeoutMs: 5000,
+  confirmFallback: 'token',
 };
 
 export function testClient(f: typeof fetch, overrides: Partial<Config> = {}): ServiceNowClient {

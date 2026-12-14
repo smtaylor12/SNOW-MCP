@@ -85,7 +85,7 @@ describe('ServiceNowClient: allowlists', () => {
   // new URL() normalizes "%2e%2e" to "..", so "/api/now/cmdb/instance/%2e%2e/%2e%2e/..." escapes the
   // allowed prefix (here reaching /api/now/table/sys_user_has_role, which bypasses the table allowlist).
   // Only exploitable if a tool interpolates model input into a path without encoding/validation.
-  it.fails('refuses percent-encoded dot segments (%2e%2e)', async () => {
+  it('refuses percent-encoded dot segments (%2e%2e)', async () => {
     const mf = mockFetch().on('GET', /.*/, () => ({ result: [] }));
     const sn = testClient(mf.fetch);
     await expect(sn.request('/api/now/cmdb/instance/%2e%2e/%2E%2e/table/sys_user_has_role')).rejects.toThrow(/path not allowed/);
@@ -217,7 +217,7 @@ describe('ServiceNowClient: throttling and limits', () => {
 
   // BUG (minor, src/servicenow/client.ts requestRaw): the 429 retry only happens when attempt === 1,
   // and a 401 re-auth consumes attempt 1, so a 429 right after a token refresh is not retried.
-  it.fails('still retries a 429 that follows a 401 re-auth', async () => {
+  it('still retries a 429 that follows a 401 re-auth', async () => {
     let n = 0;
     const mf = mockFetch().on('GET', '/api/now/table/incident', () =>
       ++n === 1 ? { status: 401 } : n === 2 ? { status: 429, headers: { 'Retry-After': '1' } } : { result: [] },
@@ -257,7 +257,7 @@ describe('ServiceNowClient: throttling and limits', () => {
   // BUG (src/servicenow/auth.ts): the OAuth token request has no timeout/AbortSignal. The client's
   // timer aborts only the API fetch, and auth.header() is awaited before that fetch starts, so a
   // hanging /oauth_token.do hangs the tool call forever.
-  it.fails('times out a hanging OAuth token request too', async () => {
+  it('times out a hanging OAuth token request too', async () => {
     const f = ((input: string | URL, init?: RequestInit) =>
       new Promise<Response>((resolve, reject) => {
         if (String(input).endsWith('/oauth_token.do')) {
@@ -297,9 +297,10 @@ describe('ServiceNowClient: errors and other APIs', () => {
     const mock = createMockServiceNow();
     const sn = testClient(mock.fetch);
     const total = await sn.aggregate('incident', {});
-    expect(total).toEqual([{ count: 20, groupBy: {} }]);
+    expect(total).toEqual([{ count: 20, groupBy: {}, groupByValues: {} }]);
     const byPriority = await sn.aggregate('incident', { groupBy: ['priority'], query: 'active=true' });
     expect(byPriority.find((r) => r.groupBy.priority === '1 - Critical')?.count).toBe(2);
+    expect(byPriority.find((r) => r.groupBy.priority === '1 - Critical')?.groupByValues.priority).toBe('1');
     expect(byPriority.reduce((a, r) => a + r.count, 0)).toBe(18);
     const p = mock.requests.at(-1)!.params;
     expect(p).toMatchObject({ sysparm_count: 'true', sysparm_group_by: 'priority', sysparm_query: 'active=true' });

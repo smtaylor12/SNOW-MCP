@@ -17,9 +17,9 @@ export const MOCK_NOW = new Date('2026-12-14T12:00:00Z');
 export type ConnectToMockOptions = MockOptions & Omit<HarnessOptions, 'fetch'>;
 
 export async function connectToMock(opts: ConnectToMockOptions = {}): Promise<{ h: Harness; mock: MockServiceNow }> {
-  const { config, confirm, ...mockOpts } = opts;
+  const { config, confirm, elicitation, ...mockOpts } = opts;
   const mock = createMockServiceNow({ now: MOCK_NOW, ...mockOpts });
-  const h = await connect({ fetch: mock.fetch, config, confirm });
+  const h = await connect({ fetch: mock.fetch, config, confirm, elicitation });
   return { h, mock };
 }
 

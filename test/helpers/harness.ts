@@ -20,6 +20,8 @@ export interface HarnessOptions {
   config?: Partial<Config>;
   /** answer to write confirmations; default true. A function gets the prompt message. */
   confirm?: boolean | ((message: string) => boolean);
+  /** false = a client that can't show confirmation prompts (exercises the token fallback) */
+  elicitation?: boolean;
 }
 
 export interface Harness {
@@ -36,8 +38,8 @@ export async function connect(opts: HarnessOptions): Promise<Harness> {
   const server = createServer(config, { logger: nullLogger, sn });
   const [clientT, serverT] = InMemoryTransport.createLinkedPair();
   const prompts: string[] = [];
-  const client = new Client({ name: 'test-client', version: '0.0.0' }, { capabilities: { elicitation: { form: {} } } });
-  client.setRequestHandler('elicitation/create', async (req: any) => {
+  const client = new Client({ name: 'test-client', version: '0.0.0' }, { capabilities: opts.elicitation === false ? {} : { elicitation: { form: {} } } });
+  if (opts.elicitation !== false) client.setRequestHandler('elicitation/create', async (req: any) => {
     const message: string = req.params?.message ?? '';
     prompts.push(message);
     const c = opts.confirm ?? true;

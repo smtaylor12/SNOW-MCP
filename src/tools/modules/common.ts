@@ -95,7 +95,7 @@ const countRecords = defineTool({
     }
     const field = args.group_by;
     const all = rows
-      .map((r) => ({ value: r.groupBy[field] || '(empty)', count: r.count }))
+      .map((r) => ({ value: r.groupBy[field] || '(empty)', code: r.groupByValues[field] ?? '', count: r.count }))
       .sort((a, b) => b.count - a.count);
     const total = all.reduce((s, g) => s + g.count, 0);
     const groups = all.slice(0, MAX_GROUPS);

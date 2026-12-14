@@ -22,6 +22,13 @@ export interface ToolContext {
 export interface CallContext {
   mcp: ServerContext;
   toolName: string;
+  /** the validated arguments (without confirm_token) */
+  args: Record<string, unknown>;
+  /** can the client show a confirmation prompt (elicitation)? */
+  elicitation: boolean;
+  /** confirm_token passed back by the model on a write retry, when the client can't elicit */
+  confirmToken?: string;
+  confirmFallback: 'token' | 'refuse';
 }
 
 /**

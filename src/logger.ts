@@ -22,7 +22,14 @@ function redact(value: unknown): unknown {
  * Never stdout: over stdio, stdout belongs to the MCP protocol.
  */
 export function createLogger(file?: string): Logger {
-  if (file) mkdirSync(dirname(file), { recursive: true });
+  if (file) {
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+    } catch (e) {
+      process.stderr.write(`servicenow-mcp: can't create log dir for ${file} (${(e as Error).message}); logging to stderr\n`);
+      file = undefined;
+    }
+  }
   return {
     log(event, data = {}) {
       const line = JSON.stringify({ ts: new Date().toISOString(), event, ...(redact(data) as object) }) + '\n';

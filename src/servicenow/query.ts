@@ -34,7 +34,8 @@ export class QueryBuilder {
       return this;
     }
     if (value === undefined) return this;
-    this.parts.push(`${f}${op}${assertSafeQueryValue(value, field)}`);
+    const safe = op === 'IN' || op === 'NOT IN' ? value : assertSafeQueryValue(value, field);
+    this.parts.push(`${f}${op}${safe}`);
     return this;
   }
 
@@ -53,17 +54,23 @@ export class QueryBuilder {
   }
   in(field: string, values: readonly (string | number)[] | undefined): this {
     if (!values || values.length === 0) return this;
-    if (values.length > 50) throw new ToolInputError(`Too many values for ${field} (max 50)`);
-    const vs = values.map((v) => {
-      const s = assertSafeQueryValue(String(v), field);
-      if (s.includes(',')) throw new ToolInputError(`${field} values may not contain commas`);
-      return s;
-    });
-    return this.add(field, 'IN', vs.join(','));
+    return this.add(field, 'IN', this.list(field, values));
   }
   notIn(field: string, values: readonly (string | number)[] | undefined): this {
     if (!values || values.length === 0) return this;
-    return this.add(field, 'NOT IN', values.map((v) => assertSafeQueryValue(String(v), field)).join(','));
+    return this.add(field, 'NOT IN', this.list(field, values));
+  }
+
+  /** Each value is checked on its own; the joined list skips the 200-char single-value cap. */
+  private list(field: string, values: readonly (string | number)[]): string {
+    if (values.length > 50) throw new ToolInputError(`Too many values for ${field} (max 50)`);
+    return values
+      .map((v) => {
+        const s = assertSafeQueryValue(String(v), field);
+        if (s.includes(',')) throw new ToolInputError(`${field} values may not contain commas`);
+        return s;
+      })
+      .join(',');
   }
   gt(field: string, value: string | number | undefined): this {
     return value === undefined ? this : this.add(field, '>', String(value));
